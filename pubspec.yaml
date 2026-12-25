@@ -1,12 +1,12 @@
 name: gpt_3_encoder
-description: A pure Dart implementation of OpenAI's original Python encoder/decoder for GPT models.
-version: 1.0.1
+description: Unofficial offline Dart byte-pair tokenizer for the legacy GPT-2 vocabulary used by early GPT-3 models.
+version: 1.1.0
 repository: https://github.com/anasfik/gpt_3_encoder
 issue_tracker: https://github.com/anasfik/gpt_3_encoder/issues
 homepage: https://gwhyyy.com
 
 environment:
-  sdk: ">=2.19.6 <3.0.0"
+  sdk: ">=2.19.6 <4.0.0"
 
 dev_dependencies:
   lints: ^2.0.0

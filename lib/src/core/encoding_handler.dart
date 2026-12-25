@@ -1,60 +1,27 @@
-import 'dart:math';
-
-import 'utils.dart';
-
-/// {@template gpt3_encoder_handler}
-/// This class will be responsible to manage and handle the bytes encoding for the [GPT3Encoder].
-/// {@endtemplate}
+/// Reversible mapping of all 256 bytes to the GPT-2 alphabet.
 class GPT3EncoderHandler {
-  /// Holds the encoded bytes.
-  Map<int, String>? byteEncoder;
-
-  /// Holds the decoded bytes.
-  Map<String, int>? byteDecoder;
+  final Map<int, String> byteEncoder = bytesToUnicode();
+  late final Map<String, int> byteDecoder = {
+    for (final entry in byteEncoder.entries) entry.value: entry.key,
+  };
 
   static Map<int, String> bytesToUnicode() {
-    Iterable<int> bs = GPT3EncoderUtils.range(
-        GPT3EncoderUtils.ord('!'), GPT3EncoderUtils.ord('~') + 1);
-
-    bs = bs.followedBy(GPT3EncoderUtils.range(
-        GPT3EncoderUtils.ord('¡'), GPT3EncoderUtils.ord('¬') + 1));
-
-    bs = bs.followedBy(GPT3EncoderUtils.range(
-        GPT3EncoderUtils.ord('®'), GPT3EncoderUtils.ord('ÿ') + 1));
-
-    List cs = bs.toList().sublist(0);
-    int n = 0;
-
-    for (int b = 0; b < pow(2, 8); b++) {
-      if (!bs.contains(b)) {
-        bs.toList().add(b);
-        cs.add(pow(2, 8).toInt() + n);
-        n = n + 1;
+    final bytes = [
+      for (var i = 33; i <= 126; i++) i,
+      for (var i = 161; i <= 172; i++) i,
+      for (var i = 174; i <= 255; i++) i,
+    ];
+    final symbols = [...bytes];
+    var n = 0;
+    for (var b = 0; b < 256; b++) {
+      if (!bytes.contains(b)) {
+        bytes.add(b);
+        symbols.add(256 + n++);
       }
     }
-
-    cs = cs.map((x) => GPT3EncoderUtils.chr(x)).toList();
-    final result = <int, String>{};
-
-    bs.toList().asMap().forEach(
-      (i, _) {
-        final bsList = bs.toList();
-        final elem = bsList[i];
-        final sElem = cs[i];
-
-        result[elem] = sElem;
-      },
-    );
-
-    return result;
-  }
-
-  /// {@macro gpt3_encoder_handler}
-  GPT3EncoderHandler() {
-    byteEncoder = bytesToUnicode();
-    byteDecoder = {};
-    for (var x in byteEncoder!.keys) {
-      byteDecoder![byteEncoder![x]!] = x;
-    }
+    return {
+      for (var i = 0; i < bytes.length; i++)
+        bytes[i]: String.fromCharCode(symbols[i]),
+    };
   }
 }

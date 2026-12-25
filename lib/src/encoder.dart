@@ -1,71 +1,52 @@
-import 'package:gpt_3_encoder/src/core/bpe.dart';
+import 'dart:convert';
 
+import 'core/bpe.dart';
 import 'core/encoding_handler.dart';
 import 'core/utils.dart';
 
-/// {@template gpt3_encoder}
-/// This class can be used to encode/decode text for use with GPT models provided by OpenAI.
-/// {@endtemplate}
+/// Offline byte-pair encoder/decoder for the legacy GPT-2 vocabulary
+/// used by early GPT-3 models (r50k-compatible).
+///
+/// Does not implement newer vocabularies or chat-message token accounting.
 class GPT3Encoder {
-  /// {@macro gpt3_encoder}
   static final GPT3Encoder _instance = GPT3Encoder._();
 
-  /// {@macro gpt3_encoder}
+  /// The shared encoder.
   static GPT3Encoder get instance => _instance;
 
-  /// {@macro gpt3_encoder_bpe}
   final _bpe = GPT3EncoderBpe();
-
-  /// {@macro gpt3_encoder_handler}
   final _encodingHandler = GPT3EncoderHandler();
 
-  /// Decodes a the given [tokens] into a string.
+  /// Decodes [tokens] into text. Unknown IDs throw [ArgumentError].
   ///
-  /// ```dart
-  /// final text = 'Hello World!';
-  ///
-  /// final encoded = GPT3Encoder.instance.encode(text);
-  /// final decoded = GPT3Encoder.instance.decode(tokens);
-  ///
-  /// print(decoded); // Hello World!
+  /// Decode the full sequence: a single token can contain only part of
+  /// a UTF-8 character and produce a replacement character when decoded alone.
   String decode(List<int> tokens) {
-    dynamic text = tokens.map((x) => _bpe.decoder![x]).join('');
-
-    final splitted = text.split('');
-    text = GPT3EncoderUtils.decodeStr(splitted.map((x) {
-      final encoded = _encodingHandler.byteDecoder![x];
-      return encoded as int;
-    }).toList());
-    return text;
-  }
-
-  /// Encodes a give, [text] into a list of tokens.
-  ///
-  /// ```dart
-  /// final text = 'Hello World!';
-  /// final tokens = GPT3Encoder.instance.encode(text);
-  /// print(tokens); // [15496, 2159, 0]
-  /// ```
-  List<int> encode(String text) {
-    List<int> bpeTokens = [];
-    final matches =
-        GPT3EncoderUtils.pat.allMatches(text).map((x) => x.group(0)).toList();
-    for (var token in matches) {
-      final encoded = GPT3EncoderUtils.encodeStr(token!);
-      final localToken = encoded.map((x) {
-        final encoded = _encodingHandler.byteEncoder![x];
-        return encoded;
-      }).join('');
-
-      final newTokens =
-          _bpe(localToken).split(' ').map((x) => _bpe.encoder![x]).toList();
-
-      bpeTokens = bpeTokens.followedBy(newTokens.cast()).toList();
+    final bytes = <int>[];
+    for (final token in tokens) {
+      if (token < 0 || token >= _bpe.decoder.length) {
+        throw ArgumentError.value(token, 'tokens', 'Unknown token ID');
+      }
+      for (final symbol in _bpe.decoder[token].split('')) {
+        bytes.add(_encodingHandler.byteDecoder[symbol]!);
+      }
     }
-
-    return bpeTokens;
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
-  /// {@macro gpt3_encoder}
+  /// Encodes ordinary [text] using legacy GPT-2 byte-pair encoding.
+  ///
+  /// Special token spellings in text are treated as ordinary text, matching
+  /// the original GPT-2 Python encoder; this is not tiktoken's special-token API.
+  List<int> encode(String text) {
+    final tokens = <int>[];
+    for (final match in GPT3EncoderUtils.pat.allMatches(text)) {
+      final encoded = utf8.encode(match.group(0)!);
+      final word = encoded.map((b) => _encodingHandler.byteEncoder[b]!).join();
+      tokens.addAll(_bpe(word).split(' ').map((part) => _bpe.encoder[part]!));
+    }
+    return tokens;
+  }
+
   GPT3Encoder._();
 }
