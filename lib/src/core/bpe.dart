@@ -1,150 +1,55 @@
-// ignore_for_file: public_member_api_docs, sort_constructors_first
-import 'dart:convert';
-import 'dart:io';
+import '../data/embedded.dart' as data;
 
-import 'package:gpt_3_encoder/src/core/utils.dart';
-
-/// {@template gpt3_encoder_bpe}
-/// This class will be responsible to manage and handle the bpe encoding for the [GPT3Encoder].
-/// {@endtemplate}
+/// GPT-2 byte pair encoding using the bundled ranked merges.
+///
+/// Pair keys use a delimiter absent from the byte-to-Unicode alphabet.
 class GPT3EncoderBpe {
-  Map<String, int>? bpeRanks;
-  Map<String, String>? cache;
-  List<List<String>>? bpeMerges;
-  List<String>? lines;
-  Map<String, int>? encoder;
-  String? bpeFile;
-  Map<int?, String>? decoder;
-
-  /// {@macro gpt3_encoder_bpe}
-  GPT3EncoderBpe() {
-    cache = {};
-    decoder = {};
-    bpeFile = File("vocab.bpe").readAsStringSync();
-    lines = bpeFile!.split('\n');
-    bpeMerges = _mergesFromBpeFile();
-    bpeRanks = _dictZip(
-      bpeMerges!,
-      GPT3EncoderUtils.range(0, bpeMerges!.length),
-    );
-    encoder = _encoderDataFromEncoderFile();
-    for (String e in encoder!.keys) {
-      final encoded = encoder![e];
-      decoder![encoded] = e;
-    }
-  }
-
-  Set<List<String>>? _getPairs(List<String> word) {
-    final pairs = <List<String>>{};
-
-    String prevChar = word[0];
-    for (int i = 1; i < word.length; i++) {
-      final char = word[i];
-      pairs.add([prevChar, char]);
-      prevChar = char;
-    }
-
-    return pairs;
-  }
+  final Map<String, int> bpeRanks = {
+    for (var i = 0; i < data.merges.length; i++) data.merges[i]: i,
+  };
+  final Map<String, int> encoder = {
+    for (var i = 0; i < data.tokens.length; i++) data.tokens[i]: i,
+  };
+  final List<String> decoder = data.tokens;
+  final Map<String, String> _cache = {};
+  static const _cacheLimit = 4096;
 
   String call(String token) {
-    if (cache!.containsKey(token)) {
-      return cache![token]!;
-    }
-    List<String> word = token.split('');
-    Set<List<String>>? pairs = _getPairs(word);
+    if (token.isEmpty) return token;
+    final cached = _cache[token];
+    if (cached != null) return cached;
 
-    if (pairs == null || pairs.isEmpty) {
-      return token;
-    }
-
-    while (true) {
-      final minPairs = {};
-      final pairsList = List.of(pairs!);
-      for (List<String> pair in pairsList) {
-        final rank = bpeRanks![pair.join('')];
-        minPairs[(GPT3EncoderUtils.isNaN(rank) ? 10e10 : rank)] = pair;
+    var word = token.split('');
+    while (word.length > 1) {
+      int? bestRank;
+      String? first;
+      String? second;
+      for (var i = 0; i < word.length - 1; i++) {
+        final rank = bpeRanks['${word[i]} ${word[i + 1]}'];
+        if (rank != null && (bestRank == null || rank < bestRank)) {
+          bestRank = rank;
+          first = word[i];
+          second = word[i + 1];
+        }
       }
+      if (bestRank == null) break;
 
-      final minimum = GPT3EncoderUtils.minimum(minPairs.keys.map((x) => x));
-
-      final bigram = minPairs[minimum];
-
-      final doesNotContain = !(bpeRanks!.containsKey(bigram.join("")));
-      if (doesNotContain) {
-        break;
-      }
-
-      String first = bigram[0];
-      String second = bigram[1];
-      List<String> newWord = [];
-      int i = 0;
-
+      final merged = <String>[];
+      var i = 0;
       while (i < word.length) {
-        final j = word.indexOf(first, i);
-        if (j == -1) {
-          newWord = newWord.followedBy(word.sublist(i)).toList();
-          break;
-        }
-        newWord = newWord.followedBy(word.sublist(i, j)).toList();
-        i = j;
-
-        if (word[i] == first && i < word.length - 1 && word[i + 1] == second) {
-          newWord.add(first + second);
-          i = i + 2;
+        if (word[i] == first && i + 1 < word.length && word[i + 1] == second) {
+          merged.add(word[i] + word[i + 1]);
+          i += 2;
         } else {
-          newWord.add(word[i]);
-          i = i + 1;
+          merged.add(word[i++]);
         }
       }
-
-      word = newWord;
-      if (word.length == 1) {
-        break;
-      } else {
-        final wordList = word.map((x) => x.toString()).toList();
-        pairs = _getPairs(wordList);
-      }
+      word = merged;
     }
 
-    final finalWordResult = word.join(' ');
-    cache![token] = finalWordResult;
-
-    return finalWordResult;
-  }
-
-  List<List<String>>? _mergesFromBpeFile() {
-    final sublist = lines!.sublist(1, lines!.length - 1);
-    final emptySpacesRegExp = RegExp(
-      r'\s+',
-      caseSensitive: false,
-      multiLine: true,
-      unicode: true,
-    );
-
-    return sublist.map((x) {
-      final splatter = x.split(emptySpacesRegExp);
-      return splatter.where((e) => e.trim().isNotEmpty).toList();
-    }).toList();
-  }
-
-  static Map<String, int> _dictZip(List<List<String>> x, List<int> y) {
-    final result = <String, int>{};
-
-    x.asMap().forEach(
-      (i, _) {
-        final el = x[i].join('');
-        final yel = y[i];
-        result[el] = yel;
-      },
-    );
-
+    final result = word.join(' ');
+    if (_cache.length >= _cacheLimit) _cache.clear();
+    _cache[token] = result;
     return result;
-  }
-
-  Map<String, int> _encoderDataFromEncoderFile() {
-    return (jsonDecode(File("./encoder.json").readAsStringSync())
-            as Map<String, dynamic>)
-        .cast<String, int>();
   }
 }
